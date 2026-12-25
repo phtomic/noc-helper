@@ -1,0 +1,58 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --noc-bg: #f1f5f9;
+  --noc-surface: #ffffff;
+  --noc-surface-hover: #f8fafc;
+  --noc-border: #cbd5e1;
+  --noc-text: #0f172a;
+  --noc-muted: #475569;
+  --noc-accent: #0284c7;
+  --noc-accent-hover: #0369a1;
+}
+
+.dark {
+  --noc-bg: #0b1120;
+  --noc-surface: #111827;
+  --noc-surface-hover: #1e293b;
+  --noc-border: #1e293b;
+  --noc-text: #f1f5f9;
+  --noc-muted: #94a3b8;
+  --noc-accent: #0ea5e9;
+  --noc-accent-hover: #38bdf8;
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    min-height: 100%;
+  }
+
+  body {
+    background-color: var(--noc-bg);
+    color: var(--noc-text);
+    font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  }
+}
+
+/* Scrollbar sutil no tema escuro */
+.dark ::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+.dark ::-webkit-scrollbar-track {
+  background: #0b1120;
+}
+
+.dark ::-webkit-scrollbar-thumb {
+  background: #334155;
+  border-radius: 4px;
+}
+
+.dark ::-webkit-scrollbar-thumb:hover {
+  background: #475569;
+}

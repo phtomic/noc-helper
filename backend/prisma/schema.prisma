@@ -1,0 +1,661 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum OrganizationRole {
+  OWNER
+  ADMIN
+  ANALYST_N2
+  OPERATOR_N1
+  VIEWER
+}
+
+enum AiProviderScope {
+  ORGANIZATION
+  USER
+}
+
+enum AiProviderType {
+  OPENAI
+  ANTHROPIC
+  GEMINI
+  OPENAI_COMPATIBLE
+  OLLAMA
+}
+
+enum AiProviderTestStatus {
+  UNTESTED
+  OK
+  ERROR
+}
+
+enum AiContextType {
+  GENERAL
+  RESOURCE
+  EVENT
+  RFO
+}
+
+enum AiMessageRole {
+  SYSTEM
+  USER
+  ASSISTANT
+}
+
+enum NetworkResourceType {
+  ROUTER
+  SWITCH
+  OLT
+  SERVER
+  RADIO
+  UPS
+  FIREWALL
+  LINK_ENDPOINT
+  OTHER
+}
+
+enum ResourceStatus {
+  UP
+  DEGRADED
+  DOWN
+  MAINTENANCE
+  UNKNOWN
+}
+
+enum LocalCheckType {
+  ICMP
+  TCP
+  HTTP
+}
+
+enum MonitoringSeverity {
+  CRITICAL
+  HIGH
+  MEDIUM
+  LOW
+  INFO
+}
+
+enum MonitoringEventStatus {
+  ACTIVE
+  ACKNOWLEDGED
+  RESOLVED
+}
+
+enum MonitoringIntegrationType {
+  ZABBIX
+  MONSTA
+  THE_DUDE
+}
+
+enum IntegrationSyncStatus {
+  IDLE
+  OK
+  ERROR
+}
+
+enum RfoStatus {
+  DRAFT
+  IN_REVIEW
+  APPROVED
+  PUBLISHED
+}
+
+enum RfoSeverity {
+  CRITICAL
+  HIGH
+  MEDIUM
+  LOW
+}
+
+enum RfoRootCauseCategory {
+  FIBER_CUT
+  POWER_FAILURE
+  HARDWARE_FAILURE
+  ROUTING_BGP
+  DDOS
+  SOFTWARE_BUG
+  HUMAN_ERROR
+  UPSTREAM_PROVIDER
+  WEATHER
+  OTHER
+}
+
+enum RfoTimelineEventType {
+  DETECTION
+  NOTIFICATION
+  DIAGNOSIS
+  FIELD_ACTION
+  MITIGATION
+  RECOVERY
+  NOTE
+}
+
+enum RfoActionType {
+  CORRECTIVE
+  PREVENTIVE
+}
+
+enum RfoActionStatus {
+  PENDING
+  IN_PROGRESS
+  DONE
+  CANCELLED
+}
+
+model Organization {
+  id           String    @id @default(uuid()) @db.Uuid
+  name         String    @db.VarChar(150)
+  slug         String    @unique @db.VarChar(80)
+  cnpj         String?   @db.VarChar(20)
+  asn          String?   @db.VarChar(20)
+  logoUrl      String?   @db.Text
+  primaryColor String?   @db.VarChar(7)
+  timezone     String    @default("America/Sao_Paulo") @db.VarChar(50)
+  rfoPrefix    String    @default("RFO") @db.VarChar(15)
+  isActive     Boolean   @default(true)
+  createdAt    DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt    DateTime  @updatedAt @db.Timestamptz(3)
+  deletedAt    DateTime? @db.Timestamptz(3)
+
+  members          OrganizationMember[]
+  invitations      Invitation[]
+  auditLogs        AuditLog[]
+  aiProviders      AiProvider[]
+  aiConversations  AiConversation[]
+  pops                    Pop[]
+  networkResources        NetworkResource[]
+  localRules              LocalMonitorRule[]
+  monitoringEvents        MonitoringEvent[]
+  monitoringIntegrations  MonitoringIntegration[]
+  externalHostDiscoveries ExternalHostDiscovery[]
+  rfos                    Rfo[]
+
+  @@index([isActive, deletedAt])
+  @@map("organizations")
+}
+
+model User {
+  id                  String    @id @default(uuid()) @db.Uuid
+  name                String    @db.VarChar(120)
+  email               String    @unique @db.VarChar(180)
+  passwordHash        String    @db.Text
+  phone               String?   @db.VarChar(30)
+  avatarUrl           String?   @db.Text
+  isSuperAdmin        Boolean   @default(false)
+  isActive            Boolean   @default(true)
+  failedLoginAttempts Int       @default(0)
+  lockedUntil         DateTime? @db.Timestamptz(3)
+  lastLoginAt         DateTime? @db.Timestamptz(3)
+  createdAt           DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt           DateTime  @updatedAt @db.Timestamptz(3)
+
+  memberships        OrganizationMember[]
+  refreshTokens      RefreshToken[]
+  sentInvitations    Invitation[]         @relation("InvitedBy")
+  auditLogs          AuditLog[]
+  aiProviders        AiProvider[]
+  aiConversations    AiConversation[]
+  acknowledgedEvents MonitoringEvent[]    @relation("AcknowledgedBy")
+  createdRfos        Rfo[]                @relation("RfoCreatedBy")
+  approvedRfos       Rfo[]                @relation("RfoApprovedBy")
+  rfoTimelineEvents  RfoTimelineEvent[]
+  rfoActionItems     RfoActionItem[]
+  rfoAttachments     RfoAttachment[]
+
+  @@index([email])
+  @@map("users")
+}
+
+model OrganizationMember {
+  id             String           @id @default(uuid()) @db.Uuid
+  organizationId String           @db.Uuid
+  userId         String           @db.Uuid
+  role           OrganizationRole
+  isActive       Boolean          @default(true)
+  joinedAt       DateTime         @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime         @updatedAt @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, userId])
+  @@index([userId, isActive])
+  @@index([organizationId, isActive])
+  @@map("organization_members")
+}
+
+model RefreshToken {
+  id        String    @id @default(uuid()) @db.Uuid
+  userId    String    @db.Uuid
+  familyId  String    @db.Uuid
+  tokenHash String    @unique @db.VarChar(64)
+  userAgent String?   @db.Text
+  ipAddress String?   @db.VarChar(45)
+  expiresAt DateTime  @db.Timestamptz(3)
+  revokedAt DateTime? @db.Timestamptz(3)
+  createdAt DateTime  @default(now()) @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, revokedAt])
+  @@index([familyId])
+  @@index([expiresAt])
+  @@map("refresh_tokens")
+}
+
+model Invitation {
+  id             String           @id @default(uuid()) @db.Uuid
+  organizationId String           @db.Uuid
+  email          String           @db.VarChar(180)
+  role           OrganizationRole
+  tokenHash      String           @unique @db.VarChar(64)
+  invitedById    String           @db.Uuid
+  expiresAt      DateTime         @db.Timestamptz(3)
+  acceptedAt     DateTime?        @db.Timestamptz(3)
+  createdAt      DateTime         @default(now()) @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  invitedBy    User         @relation("InvitedBy", fields: [invitedById], references: [id], onDelete: Restrict)
+
+  @@index([organizationId, email])
+  @@index([expiresAt])
+  @@map("invitations")
+}
+
+model AuditLog {
+  id             String   @id @default(uuid()) @db.Uuid
+  organizationId String?  @db.Uuid
+  userId         String?  @db.Uuid
+  action         String   @db.VarChar(80)
+  entityType     String?  @db.VarChar(60)
+  entityId       String?  @db.Uuid
+  metadataJson   Json?
+  ipAddress      String?  @db.VarChar(45)
+  createdAt      DateTime @default(now()) @db.Timestamptz(3)
+
+  organization Organization? @relation(fields: [organizationId], references: [id], onDelete: SetNull)
+  user         User?         @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([organizationId, createdAt(sort: Desc)])
+  @@index([userId, createdAt(sort: Desc)])
+  @@index([action])
+  @@map("audit_logs")
+}
+
+model AiProvider {
+  id              String               @id @default(uuid()) @db.Uuid
+  scope           AiProviderScope
+  organizationId  String?              @db.Uuid
+  userId          String?              @db.Uuid
+  name            String               @db.VarChar(100)
+  providerType    AiProviderType
+  baseUrl         String?              @db.Text
+  encryptedApiKey String?              @db.Text
+  keyHint         String?              @db.VarChar(20)
+  defaultModel    String               @db.VarChar(120)
+  extraConfigJson Json?
+  isDefault       Boolean              @default(false)
+  isActive        Boolean              @default(true)
+  lastTestStatus  AiProviderTestStatus @default(UNTESTED)
+  lastTestedAt    DateTime?            @db.Timestamptz(3)
+  lastTestError   String?              @db.Text
+  createdAt       DateTime             @default(now()) @db.Timestamptz(3)
+  updatedAt       DateTime             @updatedAt @db.Timestamptz(3)
+
+  organization  Organization?    @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user          User?            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  conversations AiConversation[]
+
+  @@index([organizationId, scope, isActive])
+  @@index([userId, scope, isActive])
+  @@map("ai_providers")
+}
+
+model AiConversation {
+  id             String        @id @default(uuid()) @db.Uuid
+  organizationId String        @db.Uuid
+  userId         String        @db.Uuid
+  aiProviderId   String?       @db.Uuid
+  modelOverride  String?       @db.VarChar(120)
+  title          String        @db.VarChar(200)
+  contextType    AiContextType @default(GENERAL)
+  contextId      String?       @db.Uuid
+  contextSummary String?       @db.Text
+  createdAt      DateTime      @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime      @updatedAt @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  aiProvider   AiProvider?  @relation(fields: [aiProviderId], references: [id], onDelete: SetNull)
+  messages     AiMessage[]
+
+  @@index([organizationId, userId, updatedAt(sort: Desc)])
+  @@map("ai_conversations")
+}
+
+model AiMessage {
+  id             String        @id @default(uuid()) @db.Uuid
+  conversationId String        @db.Uuid
+  role           AiMessageRole
+  content        String        @db.Text
+  providerUsed   String?       @db.VarChar(80)
+  modelUsed      String?       @db.VarChar(120)
+  tokensInput    Int?
+  tokensOutput   Int?
+  latencyMs      Int?
+  createdAt      DateTime      @default(now()) @db.Timestamptz(3)
+
+  conversation AiConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  @@index([conversationId, createdAt])
+  @@map("ai_messages")
+}
+
+model Pop {
+  id             String    @id @default(uuid()) @db.Uuid
+  organizationId String    @db.Uuid
+  name           String    @db.VarChar(120)
+  code           String?   @db.VarChar(30)
+  description    String?   @db.Text
+  address        String?   @db.Text
+  city           String?   @db.VarChar(80)
+  state          String?   @db.VarChar(40)
+  latitude       Float
+  longitude      Float
+  createdAt      DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime  @updatedAt @db.Timestamptz(3)
+  deletedAt      DateTime? @db.Timestamptz(3)
+
+  organization Organization      @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  resources    NetworkResource[]
+  rfoResources RfoResource[]
+
+  @@index([organizationId, deletedAt])
+  @@map("pops")
+}
+
+model NetworkResource {
+  id                 String              @id @default(uuid()) @db.Uuid
+  organizationId     String              @db.Uuid
+  popId              String?             @db.Uuid
+  name               String              @db.VarChar(150)
+  hostname           String?             @db.VarChar(255)
+  ipAddress          String?             @db.VarChar(45)
+  resourceType       NetworkResourceType @default(ROUTER)
+  vendor             String?             @db.VarChar(80)
+  model              String?             @db.VarChar(80)
+  latitude           Float?
+  longitude          Float?
+  integrationId      String?             @db.Uuid
+  externalHostId     String?             @db.VarChar(120)
+  status             ResourceStatus      @default(UNKNOWN)
+  lastStatusChangeAt DateTime?           @db.Timestamptz(3)
+  lastCheckedAt      DateTime?           @db.Timestamptz(3)
+  lastLatencyMs      Float?
+  lastPacketLossPct  Float?
+  notes              String?             @db.Text
+  metadataJson       Json?
+  createdAt          DateTime            @default(now()) @db.Timestamptz(3)
+  updatedAt          DateTime            @updatedAt @db.Timestamptz(3)
+  deletedAt          DateTime?           @db.Timestamptz(3)
+
+  organization  Organization           @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  pop           Pop?                   @relation(fields: [popId], references: [id], onDelete: SetNull)
+  integration   MonitoringIntegration? @relation(fields: [integrationId], references: [id], onDelete: SetNull)
+  localRules    LocalMonitorRule[]
+  events        MonitoringEvent[]
+  metricSamples ResourceMetricSample[]
+  rfoResources  RfoResource[]
+
+  @@index([organizationId, deletedAt])
+  @@index([organizationId, status])
+  @@index([popId])
+  @@index([integrationId, externalHostId])
+  @@map("network_resources")
+}
+
+model LocalMonitorRule {
+  id                  String         @id @default(uuid()) @db.Uuid
+  organizationId      String         @db.Uuid
+  resourceId          String         @db.Uuid
+  checkType           LocalCheckType
+  target              String         @db.VarChar(255)
+  port                Int?
+  intervalSec         Int            @default(60)
+  timeoutMs           Int            @default(3000)
+  expectedHttpStatus  Int?           @default(200)
+  latencyWarnMs       Int?
+  lossWarnPct         Int?
+  failureThreshold    Int            @default(2)
+  consecutiveFailures Int            @default(0)
+  isActive            Boolean        @default(true)
+  nextRunAt           DateTime       @default(now()) @db.Timestamptz(3)
+  lastRunAt           DateTime?      @db.Timestamptz(3)
+  lastError           String?        @db.Text
+  createdAt           DateTime       @default(now()) @db.Timestamptz(3)
+  updatedAt           DateTime       @updatedAt @db.Timestamptz(3)
+
+  organization  Organization           @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  resource      NetworkResource        @relation(fields: [resourceId], references: [id], onDelete: Cascade)
+  metricSamples ResourceMetricSample[]
+
+  @@index([isActive, nextRunAt])
+  @@index([organizationId, resourceId])
+  @@map("local_monitor_rules")
+}
+
+model MonitoringEvent {
+  id               String                @id @default(uuid()) @db.Uuid
+  organizationId   String                @db.Uuid
+  resourceId       String?               @db.Uuid
+  integrationId    String?               @db.Uuid
+  externalEventId  String?               @db.VarChar(120)
+  severity         MonitoringSeverity    @default(HIGH)
+  status           MonitoringEventStatus @default(ACTIVE)
+  title            String                @db.VarChar(255)
+  description      String?               @db.Text
+  rawPayloadJson   Json?
+  startedAt        DateTime              @default(now()) @db.Timestamptz(3)
+  acknowledgedAt   DateTime?             @db.Timestamptz(3)
+  acknowledgedById String?               @db.Uuid
+  resolvedAt       DateTime?             @db.Timestamptz(3)
+  createdAt        DateTime              @default(now()) @db.Timestamptz(3)
+  updatedAt        DateTime              @updatedAt @db.Timestamptz(3)
+
+  organization   Organization           @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  resource       NetworkResource?       @relation(fields: [resourceId], references: [id], onDelete: SetNull)
+  integration    MonitoringIntegration? @relation(fields: [integrationId], references: [id], onDelete: SetNull)
+  acknowledgedBy User?                  @relation("AcknowledgedBy", fields: [acknowledgedById], references: [id], onDelete: SetNull)
+  originRfos     Rfo[]                  @relation("RfoSourceEvent")
+
+  @@index([organizationId, status, startedAt(sort: Desc)])
+  @@index([resourceId, status])
+  @@index([integrationId, externalEventId])
+  @@map("monitoring_events")
+}
+
+model ResourceMetricSample {
+  id             BigInt         @id @default(autoincrement())
+  organizationId String         @db.Uuid
+  resourceId     String         @db.Uuid
+  ruleId         String?        @db.Uuid
+  status         ResourceStatus
+  latencyMs      Float?
+  packetLossPct  Float?
+  recordedAt     DateTime       @default(now()) @db.Timestamptz(3)
+
+  resource NetworkResource   @relation(fields: [resourceId], references: [id], onDelete: Cascade)
+  rule     LocalMonitorRule? @relation(fields: [ruleId], references: [id], onDelete: SetNull)
+
+  @@index([resourceId, recordedAt(sort: Desc)])
+  @@index([organizationId, recordedAt])
+  @@map("resource_metric_samples")
+}
+
+model MonitoringIntegration {
+  id                    String                    @id @default(uuid()) @db.Uuid
+  organizationId        String                    @db.Uuid
+  name                  String                    @db.VarChar(120)
+  type                  MonitoringIntegrationType
+  baseUrl               String?                   @db.Text
+  encryptedCredentials  String?                   @db.Text
+  credentialsHint       String?                   @db.VarChar(40)
+  webhookTokenHash      String?                   @unique @db.VarChar(64)
+  encryptedWebhookToken String?                   @db.Text
+  syncIntervalSec       Int                       @default(60)
+  configJson            Json?
+  isActive              Boolean                   @default(true)
+  lastSyncAt            DateTime?                 @db.Timestamptz(3)
+  lastSyncStatus        IntegrationSyncStatus     @default(IDLE)
+  lastSyncError         String?                   @db.Text
+  createdAt             DateTime                  @default(now()) @db.Timestamptz(3)
+  updatedAt             DateTime                  @updatedAt @db.Timestamptz(3)
+
+  organization Organization            @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  resources    NetworkResource[]
+  events       MonitoringEvent[]
+  discoveries  ExternalHostDiscovery[]
+
+  @@index([organizationId, isActive])
+  @@index([type, isActive])
+  @@map("monitoring_integrations")
+}
+
+model ExternalHostDiscovery {
+  id             String         @id @default(uuid()) @db.Uuid
+  organizationId String         @db.Uuid
+  integrationId  String         @db.Uuid
+  externalHostId String         @db.VarChar(120)
+  name           String         @db.VarChar(180)
+  ipAddress      String?        @db.VarChar(45)
+  lastStatus     ResourceStatus @default(UNKNOWN)
+  lastSeenAt     DateTime       @default(now()) @db.Timestamptz(3)
+  rawMetaJson    Json?
+  createdAt      DateTime       @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime       @updatedAt @db.Timestamptz(3)
+
+  organization Organization          @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  integration  MonitoringIntegration @relation(fields: [integrationId], references: [id], onDelete: Cascade)
+
+  @@unique([integrationId, externalHostId])
+  @@index([organizationId, lastSeenAt(sort: Desc)])
+  @@map("external_host_discoveries")
+}
+
+model Rfo {
+  id                        String                @id @default(uuid()) @db.Uuid
+  organizationId            String                @db.Uuid
+  protocolNumber            String                @db.VarChar(30)
+  sequenceYear              Int
+  sequenceNumber            Int
+  externalTicket            String?               @db.VarChar(80)
+  title                     String                @db.VarChar(200)
+  status                    RfoStatus             @default(DRAFT)
+  severity                  RfoSeverity           @default(HIGH)
+  rootCauseCategory         RfoRootCauseCategory?
+  rootCauseDetail           String?               @db.Text
+  impactSummary             String?               @db.Text
+  affectedCustomersEstimate Int?
+  technicalReport           String?               @db.Text
+  executiveReport           String?               @db.Text
+  incidentStartedAt         DateTime?             @db.Timestamptz(3)
+  detectedAt                DateTime?             @db.Timestamptz(3)
+  resolvedAt                DateTime?             @db.Timestamptz(3)
+  durationMinutes           Int?
+  mttrMinutes               Int?
+  createdById               String                @db.Uuid
+  approvedById              String?               @db.Uuid
+  approvedAt                DateTime?             @db.Timestamptz(3)
+  publishedAt               DateTime?             @db.Timestamptz(3)
+  sourceEventId             String?               @db.Uuid
+  createdAt                 DateTime              @default(now()) @db.Timestamptz(3)
+  updatedAt                 DateTime              @updatedAt @db.Timestamptz(3)
+  deletedAt                 DateTime?             @db.Timestamptz(3)
+
+  organization Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  createdBy    User               @relation("RfoCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  approvedBy   User?              @relation("RfoApprovedBy", fields: [approvedById], references: [id], onDelete: SetNull)
+  sourceEvent  MonitoringEvent?   @relation("RfoSourceEvent", fields: [sourceEventId], references: [id], onDelete: SetNull)
+  timeline     RfoTimelineEvent[]
+  actions      RfoActionItem[]
+  resources    RfoResource[]
+  attachments  RfoAttachment[]
+
+  @@unique([organizationId, protocolNumber])
+  @@index([organizationId, sequenceYear, sequenceNumber])
+  @@index([organizationId, status, createdAt(sort: Desc)])
+  @@map("rfos")
+}
+
+model RfoTimelineEvent {
+  id          String               @id @default(uuid()) @db.Uuid
+  rfoId       String               @db.Uuid
+  occurredAt  DateTime             @db.Timestamptz(3)
+  eventType   RfoTimelineEventType @default(NOTE)
+  description String               @db.Text
+  authorId    String?              @db.Uuid
+  createdAt   DateTime             @default(now()) @db.Timestamptz(3)
+
+  rfo    Rfo   @relation(fields: [rfoId], references: [id], onDelete: Cascade)
+  author User? @relation(fields: [authorId], references: [id], onDelete: SetNull)
+
+  @@index([rfoId, occurredAt])
+  @@map("rfo_timeline_events")
+}
+
+model RfoActionItem {
+  id          String          @id @default(uuid()) @db.Uuid
+  rfoId       String          @db.Uuid
+  actionType  RfoActionType
+  description String          @db.Text
+  ownerName   String          @db.VarChar(120)
+  ownerUserId String?         @db.Uuid
+  dueDate     DateTime?       @db.Date
+  status      RfoActionStatus @default(PENDING)
+  createdAt   DateTime        @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime        @updatedAt @db.Timestamptz(3)
+
+  rfo       Rfo   @relation(fields: [rfoId], references: [id], onDelete: Cascade)
+  ownerUser User? @relation(fields: [ownerUserId], references: [id], onDelete: SetNull)
+
+  @@index([rfoId, actionType])
+  @@map("rfo_action_items")
+}
+
+model RfoResource {
+  id         String  @id @default(uuid()) @db.Uuid
+  rfoId      String  @db.Uuid
+  resourceId String? @db.Uuid
+  popId      String? @db.Uuid
+  label      String  @db.VarChar(150)
+
+  rfo      Rfo              @relation(fields: [rfoId], references: [id], onDelete: Cascade)
+  resource NetworkResource? @relation(fields: [resourceId], references: [id], onDelete: SetNull)
+  pop      Pop?             @relation(fields: [popId], references: [id], onDelete: SetNull)
+
+  @@index([rfoId])
+  @@map("rfo_resources")
+}
+
+model RfoAttachment {
+  id           String   @id @default(uuid()) @db.Uuid
+  rfoId        String   @db.Uuid
+  fileName     String   @db.VarChar(255)
+  mimeType     String   @db.VarChar(100)
+  sizeBytes    Int
+  storageKey   String   @db.Text
+  uploadedById String   @db.Uuid
+  createdAt    DateTime @default(now()) @db.Timestamptz(3)
+
+  rfo        Rfo  @relation(fields: [rfoId], references: [id], onDelete: Cascade)
+  uploadedBy User @relation(fields: [uploadedById], references: [id], onDelete: Restrict)
+
+  @@index([rfoId])
+  @@map("rfo_attachments")
+}

@@ -1,0 +1,22 @@
+# Dependências
+node_modules/
+
+# Builds
+dist/
+build/
+coverage/
+
+# Ambiente e segredos
+.env
+.env.local
+.env.*.local
+!*.env.example
+
+# Logs e temporários
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db
+
+# Uploads locais futuros
+uploads/
