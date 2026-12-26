@@ -200,6 +200,13 @@ export interface RfoExportData {
     dueDate: Date | null;
     status: RfoActionStatus;
   }>;
+  attachments?: Array<{
+    id?: string;
+    fileName: string;
+    mimeType: string;
+    sizeBytes: number;
+    storageKey: string;
+  }>;
 }
 
 export interface RfoOrgBranding {

@@ -1,4 +1,8 @@
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { PDFDocument as PdfLibDocument, rgb, StandardFonts } from 'pdf-lib';
 import PDFDocument from 'pdfkit';
+import { logger } from '../../config/logger';
 import {
   formatDateInTz,
   formatDateIsoInTz,
@@ -14,12 +18,52 @@ import {
 } from './rfo.helpers';
 
 const MARGIN = 46;
+const A4_WIDTH = 595.28;
+const A4_HEIGHT = 841.89;
+
+type RfoAttachmentEntry = NonNullable<RfoExportData['attachments']>[number];
+
+export interface GenerateRfoPdfOptions {
+  uploadRoot?: string;
+}
 
 function stripInlineMarkdown(text: string): string {
   return text.replace(/\*\*([^*]+)\*\*/g, '$1').replace(/`([^`]+)`/g, '$1');
 }
 
-export function generateRfoPdfBuffer(
+function toWinAnsiSafe(text: string): string {
+  // Mantém ASCII imprimível + Latin-1 (acentos PT-BR) + traços/bullets comuns
+  return text.replace(/[^\x20-\x7E\xA0-\xFF\u2013\u2014\u2022]/g, '?');
+}
+
+function hexToRgbColor(hex: string) {
+  const clean = /^#[0-9a-fA-F]{6}$/.test(hex) ? hex.slice(1) : '0ea5e9';
+  const r = parseInt(clean.slice(0, 2), 16) / 255;
+  const g = parseInt(clean.slice(2, 4), 16) / 255;
+  const b = parseInt(clean.slice(4, 6), 16) / 255;
+  return rgb(r, g, b);
+}
+
+function detectImageFormat(mimeType: string, bytes: Buffer): 'png' | 'jpg' | 'webp' | null {
+  if (bytes.length >= 4 && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) {
+    return 'png';
+  }
+  if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) {
+    return 'jpg';
+  }
+  const mime = mimeType.toLowerCase();
+  if (mime === 'image/png') return 'png';
+  if (mime === 'image/jpeg' || mime === 'image/jpg') return 'jpg';
+  if (mime === 'image/webp') return 'webp';
+  return null;
+}
+
+function isEmbeddableAttachment(att: RfoAttachmentEntry): boolean {
+  const mime = att.mimeType.toLowerCase();
+  return mime === 'application/pdf' || mime.startsWith('image/');
+}
+
+function renderBasePdfBuffer(
   rfo: RfoExportData,
   org: RfoOrgBranding,
   variant: 'technical' | 'executive',
@@ -371,6 +415,39 @@ export function generateRfoPdfBuffer(
       }
     }
 
+    // ==================== Índice de Evidências e Anexos ====================
+    const allAttachments = rfo.attachments ? [...rfo.attachments].reverse() : [];
+    if (allAttachments.length > 0) {
+      doc.x = MARGIN;
+      doc.y += 10;
+      drawSectionTitle('Evidências e Anexos');
+      const hasEmbeddable = allAttachments.some(isEmbeddableAttachment);
+      for (const att of allAttachments) {
+        ensureSpace(18);
+        const kb = (att.sizeBytes / 1024).toFixed(1);
+        const tag =
+          att.mimeType.toLowerCase() === 'application/pdf'
+            ? 'PDF'
+            : att.mimeType.toLowerCase().startsWith('image/')
+              ? 'Imagem'
+              : 'Arquivo';
+        doc.fillColor('#1e293b').text(`• ${att.fileName} (${tag}, ${kb} KB)`, MARGIN + 6, doc.y, {
+          width: contentWidth - 6,
+          lineGap: 1.5,
+        });
+      }
+      if (hasEmbeddable) {
+        doc.y += 4;
+        doc
+          .font('Helvetica-Oblique')
+          .fontSize(8.5)
+          .fillColor('#64748b')
+          .text('Imagens PNG/JPG e documentos PDF anexados seguem incorporados nas páginas seguintes.', MARGIN, doc.y, {
+            width: contentWidth,
+          });
+      }
+    }
+
     // ==================== Rodapé ====================
     ensureSpace(30);
     doc.x = MARGIN;
@@ -388,4 +465,188 @@ export function generateRfoPdfBuffer(
 
     doc.end();
   });
+}
+
+function drawAttachmentHeader(
+  page: ReturnType<PdfLibDocument['addPage']>,
+  fontBold: Awaited<ReturnType<PdfLibDocument['embedFont']>>,
+  fontRegular: Awaited<ReturnType<PdfLibDocument['embedFont']>>,
+  accentColor: ReturnType<typeof rgb>,
+  title: string,
+  protocolNumber: string,
+) {
+  const { width, height } = page.getSize();
+  const safeTitle = toWinAnsiSafe(title).slice(0, 72);
+  const safeProtocol = toWinAnsiSafe(protocolNumber);
+
+  page.drawText(`ANEXO — ${safeTitle}`, {
+    x: MARGIN,
+    y: height - 42,
+    size: 10,
+    font: fontBold,
+    color: accentColor,
+  });
+
+  const protoWidth = fontRegular.widthOfTextAtSize(safeProtocol, 9);
+  page.drawText(safeProtocol, {
+    x: width - MARGIN - protoWidth,
+    y: height - 41,
+    size: 9,
+    font: fontRegular,
+    color: rgb(0.39, 0.45, 0.55),
+  });
+
+  page.drawLine({
+    start: { x: MARGIN, y: height - 50 },
+    end: { x: width - MARGIN, y: height - 50 },
+    thickness: 0.8,
+    color: rgb(0.8, 0.84, 0.88),
+  });
+}
+
+function addNoticePage(
+  mergedDoc: PdfLibDocument,
+  fontBold: Awaited<ReturnType<PdfLibDocument['embedFont']>>,
+  fontRegular: Awaited<ReturnType<PdfLibDocument['embedFont']>>,
+  accentColor: ReturnType<typeof rgb>,
+  fileName: string,
+  protocolNumber: string,
+  message: string,
+) {
+  const page = mergedDoc.addPage([A4_WIDTH, A4_HEIGHT]);
+  drawAttachmentHeader(page, fontBold, fontRegular, accentColor, fileName, protocolNumber);
+  page.drawText(toWinAnsiSafe(message), {
+    x: MARGIN,
+    y: A4_HEIGHT - 96,
+    size: 10,
+    font: fontRegular,
+    color: rgb(0.28, 0.33, 0.41),
+    maxWidth: A4_WIDTH - MARGIN * 2,
+    lineHeight: 15,
+  });
+}
+
+export async function generateRfoPdfBuffer(
+  rfo: RfoExportData,
+  org: RfoOrgBranding,
+  variant: 'technical' | 'executive',
+  options?: GenerateRfoPdfOptions,
+): Promise<Buffer> {
+  const baseBuffer = await renderBasePdfBuffer(rfo, org, variant);
+
+  const embeddable = rfo.attachments
+    ? [...rfo.attachments].reverse().filter(isEmbeddableAttachment)
+    : [];
+
+  if (embeddable.length === 0) {
+    return baseBuffer;
+  }
+
+  const uploadRoot = path.resolve(options?.uploadRoot ?? path.resolve(process.cwd(), 'uploads'));
+  const mergedDoc = await PdfLibDocument.load(baseBuffer);
+  const fontBold = await mergedDoc.embedFont(StandardFonts.HelveticaBold);
+  const fontRegular = await mergedDoc.embedFont(StandardFonts.Helvetica);
+  const accentColor = hexToRgbColor(org.primaryColor ?? '#0ea5e9');
+
+  for (const att of embeddable) {
+    const resolvedPath = path.resolve(uploadRoot, att.storageKey);
+    if (resolvedPath !== uploadRoot && !resolvedPath.startsWith(`${uploadRoot}${path.sep}`)) {
+      logger.warn({ storageKey: att.storageKey, protocol: rfo.protocolNumber }, 'Anexo ignorado por caminho inválido');
+      continue;
+    }
+
+    let bytes: Buffer;
+    try {
+      bytes = await fs.readFile(resolvedPath);
+    } catch (err) {
+      logger.warn(
+        { fileName: att.fileName, protocol: rfo.protocolNumber, err: err instanceof Error ? err.message : 'read_err' },
+        'Arquivo de anexo não encontrado ao gerar PDF do RFO',
+      );
+      continue;
+    }
+
+    const mime = att.mimeType.toLowerCase();
+
+    if (mime === 'application/pdf') {
+      try {
+        const attPdf = await PdfLibDocument.load(bytes, { ignoreEncryption: true });
+        const copiedPages = await mergedDoc.copyPages(attPdf, attPdf.getPageIndices());
+        for (const copied of copiedPages) {
+          mergedDoc.addPage(copied);
+        }
+      } catch (err) {
+        logger.warn(
+          { fileName: att.fileName, protocol: rfo.protocolNumber, err: err instanceof Error ? err.message : 'pdf_err' },
+          'Falha ao incorporar PDF anexo ao RFO',
+        );
+        addNoticePage(
+          mergedDoc,
+          fontBold,
+          fontRegular,
+          accentColor,
+          att.fileName,
+          rfo.protocolNumber,
+          `Não foi possível incorporar automaticamente o PDF "${att.fileName}". Baixe o anexo diretamente pela plataforma.`,
+        );
+      }
+      continue;
+    }
+
+    // Imagem
+    const format = detectImageFormat(att.mimeType, bytes);
+    if (format === 'webp' || !format) {
+      addNoticePage(
+        mergedDoc,
+        fontBold,
+        fontRegular,
+        accentColor,
+        att.fileName,
+        rfo.protocolNumber,
+        `O formato de imagem de "${att.fileName}" não suporta incorporação direta no PDF. Envie a imagem em PNG ou JPG para incorporá-la automaticamente, ou baixe o anexo pela plataforma.`,
+      );
+      continue;
+    }
+
+    try {
+      const embeddedImg = format === 'png' ? await mergedDoc.embedPng(bytes) : await mergedDoc.embedJpg(bytes);
+      const page = mergedDoc.addPage([A4_WIDTH, A4_HEIGHT]);
+      drawAttachmentHeader(page, fontBold, fontRegular, accentColor, att.fileName, rfo.protocolNumber);
+
+      const maxImgWidth = A4_WIDTH - MARGIN * 2;
+      const maxImgHeight = A4_HEIGHT - 135;
+      const scale = Math.min(maxImgWidth / embeddedImg.width, maxImgHeight / embeddedImg.height, 1);
+      const drawWidth = embeddedImg.width * scale;
+      const drawHeight = embeddedImg.height * scale;
+
+      const x = MARGIN + (maxImgWidth - drawWidth) / 2;
+      const bottomArea = 46;
+      const topArea = A4_HEIGHT - 68;
+      const y = bottomArea + (topArea - bottomArea - drawHeight) / 2;
+
+      page.drawImage(embeddedImg, {
+        x,
+        y,
+        width: drawWidth,
+        height: drawHeight,
+      });
+    } catch (err) {
+      logger.warn(
+        { fileName: att.fileName, protocol: rfo.protocolNumber, err: err instanceof Error ? err.message : 'img_err' },
+        'Falha ao incorporar imagem anexa ao PDF do RFO',
+      );
+      addNoticePage(
+        mergedDoc,
+        fontBold,
+        fontRegular,
+        accentColor,
+        att.fileName,
+        rfo.protocolNumber,
+        `Não foi possível incorporar automaticamente a imagem "${att.fileName}". Baixe o anexo diretamente pela plataforma.`,
+      );
+    }
+  }
+
+  const finalBytes = await mergedDoc.save();
+  return Buffer.from(finalBytes);
 }

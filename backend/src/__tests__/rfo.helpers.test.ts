@@ -1,3 +1,7 @@
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { PDFDocument as PdfLibDocument } from 'pdf-lib';
 import { describe, expect, it } from 'vitest';
 import {
   assertValidRfoTransition,
@@ -132,5 +136,59 @@ describe('rfo helpers and pdf', () => {
     const execBuffer = await generateRfoPdfBuffer(sampleRfo, sampleOrg, 'executive');
     expect(execBuffer.length).toBeGreaterThan(1000);
     expect(execBuffer.subarray(0, 5).toString('ascii')).toBe('%PDF-');
+  });
+
+  it('incorpora anexos PNG e PDF reais no arquivo final do RFO e ignora ausentes', async () => {
+    const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'noc-rfo-pdf-'));
+    try {
+      // PNG válido 1x1 pixel
+      const png1x1 = Buffer.from(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=',
+        'base64',
+      );
+      await fs.writeFile(path.join(tmpDir, 'evidencia.png'), png1x1);
+
+      // PDF real de 1 página gerado com pdf-lib
+      const extraPdf = await PdfLibDocument.create();
+      extraPdf.addPage([400, 400]);
+      await fs.writeFile(path.join(tmpDir, 'laudo.pdf'), await extraPdf.save());
+
+      const baseBuf = await generateRfoPdfBuffer(sampleRfo, sampleOrg, 'technical', { uploadRoot: tmpDir });
+      const basePages = (await PdfLibDocument.load(baseBuf)).getPageCount();
+
+      const rfoWithAttachments: RfoExportData = {
+        ...sampleRfo,
+        attachments: [
+          {
+            fileName: 'inexistente.png',
+            mimeType: 'image/png',
+            sizeBytes: 123,
+            storageKey: 'inexistente.png',
+          },
+          {
+            fileName: 'laudo.pdf',
+            mimeType: 'application/pdf',
+            sizeBytes: 512,
+            storageKey: 'laudo.pdf',
+          },
+          {
+            fileName: 'evidencia.png',
+            mimeType: 'image/png',
+            sizeBytes: png1x1.length,
+            storageKey: 'evidencia.png',
+          },
+        ],
+      };
+
+      const mergedBuf = await generateRfoPdfBuffer(rfoWithAttachments, sampleOrg, 'technical', {
+        uploadRoot: tmpDir,
+      });
+      const mergedPages = (await PdfLibDocument.load(mergedBuf)).getPageCount();
+
+      // +1 página da imagem PNG + 1 página do PDF anexado (inexistente é ignorado sem erro)
+      expect(mergedPages).toBe(basePages + 2);
+    } finally {
+      await fs.rm(tmpDir, { recursive: true, force: true });
+    }
   });
 });
