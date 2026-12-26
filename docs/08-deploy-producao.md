@@ -63,7 +63,33 @@ node -e "console.log('ENC:', require('crypto').randomBytes(32).toString('hex'))"
 
 ---
 
-## 3. Build e Execução
+## 3. Subir em Container Único com Docker Compose
+
+O repositório já inclui [`Dockerfile`](../Dockerfile) (multi-stage), [`.env.example`](../.env.example) e [`docker-compose.yml`](../docker-compose.yml) empacotando **API Express + Frontend React/PWA** em **um único container**, com portas independentes e personalizáveis:
+
+```bash
+# Na raiz do repositório
+cp .env.example .env
+# Ajuste DATABASE_URL, API_PORT, SPA_PORT, PUBLIC_API_BASE_URL, APP_BASE_URL e segredos
+
+docker compose up -d --build
+
+# Acompanhar logs / migrations aplicadas no boot
+docker compose logs -f noc
+```
+
+- **Portas expostas:**
+  - `SPA_PORT` (padrão `8080`) → Frontend React/PWA (com proxy interno sem buffering de `/api/*` → `127.0.0.1:3001`).
+  - `API_PORT` (padrão `3001`) → API Express direta (ideal para webhooks de Zabbix, Monsta e The Dude).
+- **Migrations automáticas:** executadas no `entrypoint.sh` via `prisma migrate deploy` (controle com `RUN_MIGRATIONS=false` se preferir rodar manualmente).
+- **Persistência:** anexos de RFO salvos no volume Docker `noc_uploads` (`/app/uploads`).
+- **Diagnósticos de rede:** inclui `iputils-ping`, `traceroute` e `cap_add: [NET_RAW]`.
+- **LLMs locais no host:** inclui `host.docker.internal:host-gateway` (ex: Ollama em `http://host.docker.internal:11434`).
+- **HTTPS:** se publicar atrás de Nginx/Caddy com TLS, altere `COOKIE_SECURE=true` e `PUBLIC_API_BASE_URL="https://noc.suaempresa.com.br"`. Se rodar somente em HTTP na LAN, mantenha `COOKIE_SECURE=false`.
+
+---
+
+## 4. Build e Execução Manual (sem Docker)
 
 ```bash
 # Backend

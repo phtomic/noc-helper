@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import cookieParser from 'cookie-parser';
 import cors from 'cors';
 import express from 'express';
@@ -38,19 +40,33 @@ export function createApp() {
   app.use(
     helmet({
       crossOriginResourcePolicy: { policy: 'cross-origin' },
+      contentSecurityPolicy: {
+        useDefaults: true,
+        directives: {
+          'upgrade-insecure-requests': null,
+          'img-src': ["'self'", 'data:', 'blob:', 'https:', 'http:'],
+          'style-src': ["'self'", "'unsafe-inline'"],
+          'connect-src': ["'self'", 'https:', 'http:'],
+        },
+      },
     }),
   );
 
   app.use(
-    cors({
-      origin: (origin, callback) => {
-        if (!origin || env.corsOriginsList.includes(origin)) {
-          return callback(null, true);
-        }
-        return callback(new Error('Origem não permitida pela política CORS.'));
-      },
-      credentials: true,
-      exposedHeaders: ['Content-Disposition'],
+    cors((req, callback) => {
+      const origin = req.header('origin');
+      const host = req.get('host');
+      const sameOrigin = origin && host && (origin === `${req.protocol}://${host}` || origin === `https://${host}` || origin === `http://${host}`);
+
+      if (!origin || sameOrigin || env.corsOriginsList.includes('*') || env.corsOriginsList.includes(origin)) {
+        return callback(null, {
+          origin: true,
+          credentials: true,
+          exposedHeaders: ['Content-Disposition'],
+        });
+      }
+
+      return callback(new Error('Origem não permitida pela política CORS.'));
     }),
   );
 
@@ -92,6 +108,29 @@ export function createApp() {
   app.use('/api/v1/events', eventsRoutes);
   app.use('/api/v1/integrations', integrationsRoutes);
   app.use('/api/v1/rfos', rfoRoutes);
+
+  // Serve o frontend React/PWA na mesma porta da API apenas quando não houver SPA_PORT dedicada
+  if (env.SERVE_FRONTEND_DIR && (!env.SPA_PORT || env.SPA_PORT === env.PORT)) {
+    const frontendDir = path.resolve(env.SERVE_FRONTEND_DIR);
+    const indexHtmlPath = path.join(frontendDir, 'index.html');
+
+    if (fs.existsSync(indexHtmlPath)) {
+      app.get('/sw.js', (_req, res) => {
+        res.setHeader('Cache-Control', 'no-cache');
+        res.sendFile(path.join(frontendDir, 'sw.js'));
+      });
+
+      app.use(express.static(frontendDir, { index: false, maxAge: '7d' }));
+
+      app.use((req, res, next) => {
+        if (req.method === 'GET' && !req.path.startsWith('/api/')) {
+          res.sendFile(indexHtmlPath);
+          return;
+        }
+        next();
+      });
+    }
+  }
 
   app.use(notFoundHandler);
   app.use(errorHandler);

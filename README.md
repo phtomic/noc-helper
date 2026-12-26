@@ -13,6 +13,23 @@ A documentação completa está em [`docs/README.md`](./docs/README.md) e o guia
 - **Auxiliador de RFO Integrado:** protocolo sequencial por empresa, fluxo `DRAFT → IN_REVIEW → APPROVED → PUBLISHED`, linha do tempo e cálculo automático de **Duração/MTTR**, vínculo com Mapa/Alertas, IA integrada (rascunho técnico, versão executiva sem IPs internos e revisão inteligente), anexos e exportação em **PDF**, **Markdown** e **WhatsApp**.
 - **Mobile-First & PWA:** Dark Mode nativo, Bottom Navigation + Drawer no celular, *bottom sheet* no mapa, code-splitting por rota e Service Worker (`Network-Only` para APIs e SSE).
 
+## Como Executar com Docker Compose (container único Backend + Frontend)
+
+Na raiz do projeto (`a:\Github\noc`):
+
+```bash
+cp .env.example .env
+# Edite .env configurando DATABASE_URL, API_PORT, SPA_PORT e segredos
+docker compose up -d --build
+```
+
+- **Frontend (SPA/PWA):** `http://<IP_DO_SERVIDOR>:<SPA_PORT>` (padrão `8080`), fazendo proxy interno de `/api/*` para a API (sem buffering, compatível com SSE, downloads de PDF e cookies `HttpOnly`).
+- **API Express direta:** `http://<IP_DO_SERVIDOR>:<API_PORT>` (padrão `3001`, útil para webhooks de Zabbix/Monsta/The Dude e integrações).
+- No boot, o entrypoint roda `prisma migrate deploy` automaticamente (`RUN_MIGRATIONS=true`).
+- Os anexos de RFO são persistidos no volume Docker `noc_uploads` (`/app/uploads`).
+- `cap_add: [NET_RAW]` já vem habilitado para `ping` ICMP e `traceroute` dentro do container.
+- Se estiver acessando por **HTTP** na rede interna (sem HTTPS), mantenha `COOKIE_SECURE=false` em `.env`. Quando colocar HTTPS no proxy reverso, altere para `COOKIE_SECURE=true`.
+
 ## Como Executar Localmente (após PostgreSQL da VM estar pronto)
 
 ### 1. Backend

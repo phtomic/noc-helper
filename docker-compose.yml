@@ -1,0 +1,27 @@
+services:
+  noc:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: noc-hub
+    restart: unless-stopped
+    ports:
+      - "${API_PORT:-3001}:3001"
+      - "${SPA_PORT:-8080}:8080"
+    env_file:
+      - ./.env
+    environment:
+      NODE_ENV: production
+      PORT: "3001"
+      SPA_PORT: "8080"
+      SERVE_FRONTEND_DIR: /app/public
+      RUN_MIGRATIONS: "${RUN_MIGRATIONS:-true}"
+    cap_add:
+      - NET_RAW
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - noc_uploads:/app/uploads
+
+volumes:
+  noc_uploads:

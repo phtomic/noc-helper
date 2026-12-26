@@ -4,6 +4,7 @@ import { z } from 'zod';
 const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   PORT: z.coerce.number().int().min(1).max(65535).default(3001),
+  SPA_PORT: z.coerce.number().int().min(1).max(65535).optional(),
   DATABASE_URL: z.string().min(1, 'DATABASE_URL é obrigatória'),
   JWT_ACCESS_SECRET: z.string().min(32, 'JWT_ACCESS_SECRET deve ter pelo menos 32 caracteres'),
   JWT_ACCESS_EXPIRES_IN: z.string().default('15m'),
@@ -36,6 +37,7 @@ const envSchema = z.object({
     .default('true')
     .transform((v) => v === 'true'),
   PUBLIC_API_BASE_URL: z.string().url().default('http://localhost:3001'),
+  SERVE_FRONTEND_DIR: z.string().trim().optional(),
 });
 
 const parsed = envSchema.safeParse(process.env);
