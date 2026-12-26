@@ -102,6 +102,30 @@ export function formatDateInTz(date: Date | null | undefined, timeZone: string):
   }
 }
 
+export function formatDateIsoInTz(date: Date, timeZone: string): string {
+  try {
+    return new Intl.DateTimeFormat('en-CA', {
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      timeZone,
+    }).format(date);
+  } catch {
+    return date.toISOString().slice(0, 10);
+  }
+}
+
+export function formatRfoPdfFilename(
+  protocolNumber: string,
+  createdAt: Date,
+  variant: 'technical' | 'executive',
+  timeZone: string,
+): string {
+  const safeProtocol = protocolNumber.replace(/[^a-zA-Z0-9._-]+/g, '-');
+  const dateStr = formatDateIsoInTz(createdAt, timeZone);
+  return `${safeProtocol}-${dateStr}-${variant}.pdf`;
+}
+
 export function assertValidRfoTransition(
   currentStatus: RfoStatus,
   nextStatus: RfoStatus,
@@ -164,6 +188,7 @@ export interface RfoExportData {
   mttrMinutes: number | null;
   approvedAt: Date | null;
   publishedAt: Date | null;
+  createdAt: Date;
   createdBy: { name: string };
   approvedBy: { name: string } | null;
   resources: Array<{ label: string }>;

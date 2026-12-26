@@ -50,6 +50,7 @@ export function createApp() {
         return callback(new Error('Origem não permitida pela política CORS.'));
       },
       credentials: true,
+      exposedHeaders: ['Content-Disposition'],
     }),
   );
 

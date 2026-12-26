@@ -53,6 +53,21 @@ function fromLocalDatetimeInput(value: string): string | null {
   return Number.isNaN(d.getTime()) ? null : d.toISOString();
 }
 
+function formatDateFilePart(iso: string, timeZone?: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  try {
+    return new Intl.DateTimeFormat('en-CA', {
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      ...(timeZone ? { timeZone } : {}),
+    }).format(d);
+  } catch {
+    return d.toISOString().slice(0, 10);
+  }
+}
+
 const API_BASE = (import.meta.env.VITE_API_BASE_URL ?? '').replace(/\/$/, '');
 
 export function RfoEditorPage() {
@@ -266,7 +281,7 @@ export function RfoEditorPage() {
     }
   }
 
-  async function handleDownloadAuthenticated(url: string, filename: string) {
+  async function handleDownloadAuthenticated(url: string, fallbackFilename: string) {
     const token = getAccessToken();
     const res = await fetch(`${API_BASE}${url}`, {
       headers: token ? { Authorization: `Bearer ${token}` } : {},
@@ -276,6 +291,9 @@ export function RfoEditorPage() {
       setFeedback({ type: 'error', msg: 'Falha ao baixar arquivo.' });
       return;
     }
+    const disposition = res.headers.get('Content-Disposition') ?? '';
+    const match = /filename="([^"]+)"/i.exec(disposition);
+    const filename = match?.[1] ?? fallbackFilename;
     const blob = await res.blob();
     const objUrl = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -386,7 +404,7 @@ export function RfoEditorPage() {
               onClick={() =>
                 void handleDownloadAuthenticated(
                   `/api/v1/rfos/${rfo.id}/export/pdf?variant=executive`,
-                  `${rfo.protocolNumber}-executive.pdf`,
+                  `${rfo.protocolNumber}-${formatDateFilePart(rfo.createdAt, activeOrganization?.timezone)}-executive.pdf`,
                 )
               }
             >
@@ -399,7 +417,7 @@ export function RfoEditorPage() {
               onClick={() =>
                 void handleDownloadAuthenticated(
                   `/api/v1/rfos/${rfo.id}/export/pdf?variant=technical`,
-                  `${rfo.protocolNumber}-technical.pdf`,
+                  `${rfo.protocolNumber}-${formatDateFilePart(rfo.createdAt, activeOrganization?.timezone)}-technical.pdf`,
                 )
               }
             >

@@ -14,7 +14,7 @@ import {
   generateRfoExecutiveWithAi,
   reviewRfoWithAi,
 } from './rfo.ai';
-import { renderRfoMarkdown, renderRfoWhatsappText } from './rfo.helpers';
+import { formatRfoPdfFilename, renderRfoMarkdown, renderRfoWhatsappText } from './rfo.helpers';
 import { generateRfoPdfBuffer } from './rfo.pdf';
 import {
   aiDraftSchema,
@@ -384,10 +384,11 @@ rfoRoutes.get(
       req.tenant!.role,
     );
     const pdfBuffer = await generateRfoPdfBuffer(rfo, org, variant);
+    const filename = formatRfoPdfFilename(rfo.protocolNumber, rfo.createdAt, variant, org.timezone);
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader(
       'Content-Disposition',
-      `attachment; filename="${rfo.protocolNumber}-${variant}.pdf"`,
+      `attachment; filename="${filename}"`,
     );
     res.send(pdfBuffer);
   },

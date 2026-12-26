@@ -3,6 +3,7 @@ import {
   assertValidRfoTransition,
   calculateRfoMetrics,
   formatDuration,
+  formatRfoPdfFilename,
   formatRfoProtocol,
   renderRfoMarkdown,
   renderRfoWhatsappText,
@@ -38,6 +39,7 @@ const sampleRfo: RfoExportData = {
   mttrMinutes: 129,
   approvedAt: new Date('2026-12-20T14:00:00Z'),
   publishedAt: null,
+  createdAt: new Date('2026-12-20T14:30:00Z'),
   createdBy: { name: 'Analista N1' },
   approvedBy: { name: 'Coordenador N2' },
   resources: [{ label: 'OLT GPON Sul-01' }],
@@ -66,6 +68,26 @@ describe('rfo helpers and pdf', () => {
     expect(formatDuration(134)).toBe('2h 14min');
     expect(formatDuration(120)).toBe('2h');
     expect(formatDuration(null)).toBe('—');
+  });
+
+  it('gera nome do arquivo PDF contendo a data de registro no fuso da empresa', () => {
+    expect(
+      formatRfoPdfFilename(
+        'INC-20261019-JA-ENC',
+        new Date('2026-12-23T01:30:00Z'),
+        'technical',
+        'America/Sao_Paulo',
+      ),
+    ).toBe('INC-20261019-JA-ENC-2026-12-22-technical.pdf');
+
+    expect(
+      formatRfoPdfFilename(
+        'RFO / 2026',
+        new Date('2026-12-20T14:30:00Z'),
+        'executive',
+        'America/Sao_Paulo',
+      ),
+    ).toBe('RFO-2026-2026-12-20-executive.pdf');
   });
 
   it('calcula duração total e MTTR corretamente', () => {

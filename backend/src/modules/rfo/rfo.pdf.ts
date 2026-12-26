@@ -1,6 +1,7 @@
 import PDFDocument from 'pdfkit';
 import {
   formatDateInTz,
+  formatDateIsoInTz,
   formatDuration,
   RFO_ACTION_STATUS_LABELS,
   RFO_ACTION_TYPE_LABELS,
@@ -24,11 +25,12 @@ export function generateRfoPdfBuffer(
   variant: 'technical' | 'executive',
 ): Promise<Buffer> {
   return new Promise((resolve, reject) => {
+    const regDate = formatDateIsoInTz(rfo.createdAt, org.timezone);
     const doc = new PDFDocument({
       size: 'A4',
       margin: MARGIN,
       info: {
-        Title: `${rfo.protocolNumber} - ${rfo.title}`,
+        Title: `${rfo.protocolNumber} (${regDate}) - ${rfo.title}`,
         Author: org.name,
         Subject: `RFO (${variant})`,
       },
@@ -378,7 +380,7 @@ export function generateRfoPdfBuffer(
       .fontSize(8)
       .fillColor('#64748b')
       .text(
-        `Elaborado por: ${rfo.createdBy.name}${rfo.approvedBy ? `  |  Aprovado por: ${rfo.approvedBy.name}` : ''}  |  Gerado em ${formatDateInTz(new Date(), org.timezone)}`,
+        `Registrado em ${formatDateInTz(rfo.createdAt, org.timezone)}  |  Elaborado por: ${rfo.createdBy.name}${rfo.approvedBy ? `  |  Aprovado por: ${rfo.approvedBy.name}` : ''}  |  Gerado em ${formatDateInTz(new Date(), org.timezone)}`,
         MARGIN,
         doc.y,
         { width: contentWidth, align: 'center' },
